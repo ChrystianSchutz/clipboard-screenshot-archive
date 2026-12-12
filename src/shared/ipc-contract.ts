@@ -20,7 +20,8 @@ import type { AnalysisModelState, ScreenshotDetails } from './screenshots';
  * `ipcRenderer`: only the narrow `ClipboardArchiveApi` facade below. Channels without a value
  * declare `result: undefined`: that is what actually arrives in the renderer.
  */
-export interface InvokeChannels {
+import type { LibraryChannels, LibraryApi } from './library';
+export interface InvokeChannels extends LibraryChannels {
   /** Rows carry metadata and a short preview (`ClipSummary`), never the full text. */
   'history:query': { args: [query: HistoryQuery]; result: HistoryPage };
   /** The full clip, for the preview pane; `null` when it was deleted meanwhile. */
@@ -88,7 +89,7 @@ export type EventChannel = keyof EventChannels;
 export type InvokeArgs<C extends InvokeChannel> = InvokeChannels[C]['args'];
 export type InvokeResult<C extends InvokeChannel> = InvokeChannels[C]['result'];
 
-export type View = 'history' | 'screenshots' | 'stats' | 'settings';
+export type View = 'history' | 'screenshots' | 'stats' | 'settings' | 'library';
 
 export interface SettingsPatch {
   readonly captureEnabled?: boolean;
@@ -115,6 +116,7 @@ type Unsubscribe = () => void;
 
 /** The API the preload exposes on `window.clipboardArchive`. */
 export interface ClipboardArchiveApi {
+  readonly library: LibraryApi;
   readonly history: {
     query(query: HistoryQuery): Promise<HistoryPage>;
     get(id: number): Promise<Clip | null>;

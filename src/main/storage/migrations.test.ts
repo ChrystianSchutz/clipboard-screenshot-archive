@@ -40,6 +40,7 @@ describe('migrate', () => {
       'clips_fts_docsize',
       'clips_fts_idx',
       'copy_events',
+      'library',
       'settings',
     ]);
   });

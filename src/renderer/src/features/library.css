@@ -1,0 +1,119 @@
+.library {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px;
+  gap: 10px;
+  overflow: auto;
+  color: var(--text);
+  font-size: 13px;
+}
+.libbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.library input,
+.library button,
+.library select,
+.library textarea {
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+.library button {
+  cursor: pointer;
+}
+.library button:hover,
+.library button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--text-strong);
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg));
+}
+.library button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.library input[type='color'] {
+  width: 40px;
+  padding: 2px;
+}
+.libquery,
+.libdetail input:not([type='color']) {
+  flex: 1;
+}
+.libgrid {
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  min-height: 180px;
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.liblist,
+.libdetail,
+.libsettings {
+  overflow: auto;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.liblist {
+  border-right: 1px solid var(--border);
+}
+.liblist > div > button[aria-pressed] {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  width: 100%;
+  margin: 4px 0;
+}
+.liblist strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.library small {
+  color: var(--text-muted);
+}
+.libdetail > *,
+.libsettings > * {
+  margin-bottom: 10px;
+}
+.libdetail pre {
+  white-space: pre-wrap;
+  user-select: text;
+  max-height: 34vh;
+  overflow: auto;
+}
+.libdetail textarea,
+.libdetail > input,
+.libsettings > label > input:not([type='checkbox']) {
+  width: 100%;
+  display: block;
+}
+.libdetail canvas {
+  max-width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  display: block;
+}
+.libsettings {
+  max-width: 760px;
+  margin: 0 auto;
+}
+.libsettings > label {
+  display: block;
+}
+.libsettings h3 {
+  margin-top: 16px;
+}
+@media (max-width: 850px) {
+  .titlebar .titlebar__brand {
+    display: none;
+  }
+}

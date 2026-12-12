@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import type { ImageAnalysis } from '@shared/image-analysis';
 import type { InvokeChannel, SettingsPatch, View } from '@shared/ipc-contract';
 import type { CaptureInfo, CompareSide, SettingsUpdateResult } from '@shared/types';
+import { dialog } from 'electron';
+import { LibraryStore, excluded } from '../storage/library';
+import { Ranking } from '../storage/library-rank';
+import { backup, importFolder } from '../storage/library-files';
+
 import { CaptureGate } from '../clipboard/capture-gate';
 import { CaptureService, type CaptureOutcome } from '../clipboard/capture-service';
 import {
@@ -106,6 +111,13 @@ export class ClipboardArchiveApp {
     const db = openDatabase(dbPath);
     this.db = db;
     const repository = new ClipRepository(db);
+    const library = new LibraryStore(db, repository, (key) =>
+      errlog.error(Error('Invalid saved library setting'), 'library:' + key),
+    );
+    const effectiveSettings = () => {
+      const settings = settingsStore.get();
+      return library.rules.until > Date.now() ? { ...settings, captureEnabled: false } : settings;
+    };
     // User regexes never run on this thread: a worker with a read-only connection, under a budget.
     const regexSearch = new RegexSearch(() =>
       threadWorkerProcess(createRegexWorker({ workerData: { dbPath } }), (error) => {
@@ -158,9 +170,40 @@ export class ClipboardArchiveApp {
     this.screenshotFeature = screenshotFeature;
     const { screenshots } = screenshotFeature;
 
+    const maintain = () => {
+      const ids = library.prune();
+      if (!ids.length) return 0;
+      const hashes = screenshots.imageHashesOf(ids);
+      const removed = repository.delete(ids);
+      screenshots.forgetImages(hashes);
+      screenshots.scheduleSweep();
+      windows.broadcast('history:changed', undefined);
+      return removed;
+    };
+    const safeMaintain = () => {
+      try {
+        maintain();
+      } catch (error) {
+        errlog.error(error, 'library:retention');
+      }
+    };
+    safeMaintain();
+    const maintenance = setInterval(safeMaintain, 3600000);
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const ranking = new Ranking(library, screenshots);
+    app.once('will-quit', () => {
+      clearInterval(maintenance);
+      clearTimeout(pending);
+      ranking.cancel();
+    });
     const onRecorded = (_clip: unknown, created: boolean): void => {
       // A new clip may have pruned old ones, screenshots among them.
       if (created) screenshots.scheduleSweep();
+      if (!pending && (library.rules.days || library.rules.mb))
+        pending = setTimeout(() => {
+          pending = undefined;
+          safeMaintain();
+        }, 60000);
       windows.broadcast('history:changed', undefined);
     };
     // CI only, opted in by scripts/smoke-packaged.mjs --capture: the smoke run captures the copies
@@ -175,7 +218,8 @@ export class ClipboardArchiveApp {
       io,
       probe,
       repository,
-      settings: () => settingsStore.get(),
+      settings: effectiveSettings,
+      exclude: (source, text) => excluded(library.rules, source.url, text),
       images: screenshots,
       onRecorded,
       gate: this.captureGate,
@@ -236,7 +280,7 @@ export class ClipboardArchiveApp {
       }
       if (this.screenshotFolder) return;
       const folder = createMacScreenshotImport({
-        settings: () => settingsStore.get(),
+        settings: effectiveSettings,
         gate: this.captureGate,
         captureFile: (file, copiedAt, canRecord) =>
           screenshots.captureFile(file, copiedAt, canRecord),
@@ -248,8 +292,18 @@ export class ClipboardArchiveApp {
       void folder.start();
     };
 
+    let pauseTimer: ReturnType<typeof setTimeout> | undefined;
+    const publishCaptureState = () => {
+      clearTimeout(pauseTimer);
+      const effective = effectiveSettings();
+      this.tray?.update(effective);
+      windows.broadcast('settings:changed', effective);
+      const delay = library.rules.until - Date.now();
+      if (delay > 0) pauseTimer = setTimeout(publishCaptureState, Math.min(delay, 2147483647));
+    };
+    app.once('will-quit', () => clearTimeout(pauseTimer));
     const applySettings = (patch: SettingsPatch): SettingsUpdateResult => {
-      const before = settingsStore.get();
+      const before = effectiveSettings();
       // The login item first: the setting is stored only once the OS has really changed.
       if (patch.launchAtLogin !== undefined) {
         const login = applyLoginItem(loginItem, patch.launchAtLogin);
@@ -259,7 +313,12 @@ export class ClipboardArchiveApp {
           return { ok: false, settings: before, error: login.error };
         }
       }
-      let next = settingsStore.update(patch);
+      settingsStore.update(patch);
+      if (patch.captureEnabled !== undefined && library.rules.until > Date.now()) {
+        library.save('rules', { ...library.rules, until: 0 });
+        clearTimeout(pauseTimer);
+      }
+      let next = effectiveSettings();
       // Pause or resume: a capture already in flight belongs to the old state and must not commit.
       if (patch.captureEnabled !== undefined && patch.captureEnabled !== before.captureEnabled) {
         this.captureGate.invalidate();
@@ -269,7 +328,8 @@ export class ClipboardArchiveApp {
       if (patch.shortcuts && this.shortcuts) {
         const result = this.shortcuts.apply(next.shortcuts);
         if (!result.ok) {
-          next = settingsStore.update({ shortcuts: before.shortcuts });
+          settingsStore.update({ shortcuts: before.shortcuts });
+          next = effectiveSettings();
           this.tray?.update(next);
           windows.broadcast('settings:changed', next);
           return { ok: false, settings: next, error: result.error };
@@ -303,8 +363,8 @@ export class ClipboardArchiveApp {
         setLaunchAtLogin: (enabled) => applySettings({ launchAtLogin: enabled }),
         quit: () => app.quit(),
       });
-      this.tray.update(initial);
     }
+    publishCaptureState();
 
     const sideOf = (id: number): CompareSide => {
       const clip = repository.get(id);
@@ -312,7 +372,135 @@ export class ClipboardArchiveApp {
       return { content: clip.content, capturedAt: clip.lastCopiedAt, source: clip.source };
     };
 
+    let transferring = false;
     const handlers: InvokeHandlers = {
+      'library:usage': () => ({ bytes: library.bytes(), until: library.rules.until }),
+      'library:pause': (minutes) => {
+        const until = minutes ? Date.now() + minutes * 60000 : 0;
+        library.save('rules', { ...library.rules, until });
+        this.captureGate.invalidate();
+        publishCaptureState();
+        return until;
+      },
+      'library:cancel': () => {
+        ranking.cancel();
+        return true;
+      },
+      'library:list': async (input) => {
+        const result = library.list(input);
+        const { mode, target, offset } = input;
+        try {
+          if (mode === 'semantic' || mode === 'similar')
+            result.rows = await ranking.run(input, result.rows);
+          else {
+            ranking.cancel();
+            if (mode === 'related') result.rows = library.related(target, result.rows);
+            else return result;
+          }
+        } catch (error) {
+          if (error instanceof Error && error.name === 'AbortError')
+            return { ...result, rows: [], total: 0 };
+          errlog.error(error, 'library:rank');
+          throw Error('Search failed', { cause: error });
+        }
+        result.total = result.rows.length;
+        result.rows = result.rows.slice(offset, offset + 100);
+        return result;
+      },
+      'library:labels': (id) => library.labels(id),
+      'library:label': (id, first, labels) => {
+        const saved = library.label(id, first, labels);
+        if (saved) windows.broadcast('history:changed', undefined);
+        return saved;
+      },
+      'library:collections': (value) => {
+        library.save('collections', value);
+        return true;
+      },
+      'library:rules': (rules) => {
+        if (rules.days !== library.rules.days || rules.mb !== library.rules.mb) {
+          if (
+            (rules.days || rules.mb) &&
+            dialog.showMessageBoxSync(windows.palette, {
+              type: 'warning',
+              buttons: ['Cancel', 'Apply limits'],
+              cancelId: 0,
+              defaultId: 0,
+              message:
+                'Permanently remove unpinned clips outside these limits now and automatically in the future?',
+            }) !== 1
+          )
+            return -1;
+        }
+        library.save('rules', { ...rules, until: library.rules.until });
+        publishCaptureState();
+        this.captureGate.invalidate();
+        return maintain();
+      },
+      'library:png': (id) => screenshots.image(id, 'full'),
+      'library:edit': async (bytes) => {
+        const generation = this.captureGate.current;
+        const result = await screenshots.captureFile(
+          {
+            path: 'edited.png',
+            readBytes: (max) =>
+              Promise.resolve(bytes.length > max ? ('too-large' as const) : bytes),
+          },
+          Date.now(),
+          () => this.captureGate.isCurrent(generation),
+        );
+        if (result.status !== 'recorded') throw Error('Image size or format unsupported');
+        repository.prune(settingsStore.get().maxClips);
+        onRecorded(result.clip, result.created);
+        if (!repository.get(result.clip.id)) throw Error('Image exceeds the archive limit');
+        return result.clip.id;
+      },
+      'library:files': async (action) => {
+        if (transferring) return 'Another transfer is running.';
+        transferring = true;
+        try {
+          const { filePaths } = await dialog.showOpenDialog(windows.palette, {
+            title:
+              action === 'backup'
+                ? 'Export unencrypted archive to folder'
+                : action === 'restore'
+                  ? 'Merge a backup folder'
+                  : 'Import PNG and JPEG files',
+            properties: ['openDirectory'],
+          });
+          const folder = filePaths[0];
+          if (!folder) return 'Cancelled.';
+          if (action === 'backup') return await backup(folder, library, screenshots);
+          if (!effectiveSettings().captureEnabled) return 'Resume capture before importing.';
+          if (
+            dialog.showMessageBoxSync(windows.palette, {
+              message:
+                'Merge files into history? Existing size and age limits may remove older unpinned clips.',
+              buttons: ['Cancel', 'Import'],
+              cancelId: 0,
+              defaultId: 0,
+            }) !== 1
+          )
+            return 'Cancelled.';
+          const generation = this.captureGate.current;
+          const report = await importFolder(
+            folder,
+            action === 'restore',
+            library,
+            screenshots,
+            () => this.captureGate.isCurrent(generation) && effectiveSettings().captureEnabled,
+          );
+          const removed = repository.prune(settingsStore.get().maxClips) + maintain();
+          screenshots.scheduleSweep();
+          windows.broadcast('history:changed', undefined);
+          return report + ' Removed by limits: ' + String(removed);
+        } catch (error) {
+          errlog.error(error, 'library:files');
+          return 'Transfer interrupted. Check the folder and available space.';
+        } finally {
+          transferring = false;
+        }
+      },
       'history:query': (query) =>
         isRegexQuery(query) ? regexSearch.query(query) : repository.query(query),
       'history:get': (id) => repository.get(id),
@@ -348,7 +536,7 @@ export class ClipboardArchiveApp {
       },
       ...screenshotFeature.handlers,
       'stats:get': () => repository.stats(),
-      'settings:get': () => settingsStore.get(),
+      'settings:get': effectiveSettings,
       'settings:update': applySettings,
       'compare:open-clips': (leftId, rightId) => {
         const state = compare.set(sideOf(leftId), sideOf(rightId));

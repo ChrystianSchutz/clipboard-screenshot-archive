@@ -68,6 +68,10 @@ export const MIGRATIONS: readonly Migration[] = [
     CHECK (analysis_trigger IN ('auto', 'user'));
   UPDATE clip_images SET analysis_trigger = 'user' WHERE analysis_state = 'pending';
   `,
+  `CREATE TABLE library (
+  clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE,
+  labels TEXT, fingerprint TEXT, embedding BLOB, signature TEXT
+  ) STRICT;`,
 ];
 
 /**

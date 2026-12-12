@@ -10,6 +10,7 @@ import { SettingsView } from '../features/settings/SettingsView';
 import { StatsView } from '../features/stats/StatsView';
 import { useSettings } from '../hooks/useSettings';
 import { useToast } from '../hooks/useToast';
+import { Library } from '../features/Library';
 import './palette.css';
 
 const TABS: readonly { view: View; label: string; icon: IconName }[] = [
@@ -17,6 +18,7 @@ const TABS: readonly { view: View; label: string; icon: IconName }[] = [
   { view: 'screenshots', label: 'Screenshots', icon: 'image' },
   { view: 'stats', label: 'Stats', icon: 'chart' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
+  { view: 'library', label: 'Library', icon: 'history' },
 ];
 
 /** The frameless window opened by the global shortcut: history, screenshots, stats and settings. */
@@ -112,6 +114,7 @@ export function PaletteApp() {
           />
         )}
         {view === 'stats' && <StatsView />}
+        {view === 'library' && <Library notify={notify} />}
         {view === 'settings' && settings && (
           <SettingsView settings={settings} info={info} onUpdate={update} onNotify={notify} />
         )}

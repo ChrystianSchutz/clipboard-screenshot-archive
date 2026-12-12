@@ -47,7 +47,9 @@ const clientError = z
   })
   .strict();
 
+import { librarySchemas } from './library-schemas';
 export const ipcSchemas = {
+  ...librarySchemas,
   'history:query': z.tuple([historyQuery]),
   'history:get': z.tuple([id]),
   'history:regex-ranges': z.tuple([

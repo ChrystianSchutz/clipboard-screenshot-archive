@@ -35,6 +35,19 @@ function subscribe<E extends EventChannel>(
 }
 
 const api: ClipboardArchiveApi = {
+  library: {
+    'library:usage': () => invoke('library:usage'),
+    'library:pause': (minutes) => invoke('library:pause', minutes),
+    'library:cancel': () => invoke('library:cancel'),
+    'library:list': (...args) => invoke('library:list', ...args),
+    'library:labels': (...args) => invoke('library:labels', ...args),
+    'library:label': (...args) => invoke('library:label', ...args),
+    'library:collections': (...args) => invoke('library:collections', ...args),
+    'library:rules': (...args) => invoke('library:rules', ...args),
+    'library:files': (...args) => invoke('library:files', ...args),
+    'library:png': (...args) => invoke('library:png', ...args),
+    'library:edit': (...args) => invoke('library:edit', ...args),
+  },
   history: {
     query: (query) => invoke('history:query', query),
     get: (id) => invoke('history:get', id),

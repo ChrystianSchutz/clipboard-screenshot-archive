@@ -45,6 +45,16 @@ Every screenshot comes from the real app running in its test sandbox (see [Testi
 
 ## Features
 
+### Library
+
+Open **Library** with Ctrl+5. Give a clip a title, tags, notes and a workspace. Save a search to turn it into a collection that picks up new matches. Pick a day for Timeline or choose Related clips to see nearby copies, shared words and matching page URLs.
+
+- **Semantic** searches by meaning. Install Ollama and run `ollama pull embeddinggemma:300m` once. The first search builds a local index using the Ollama service on 127.0.0.1:11434. It uses up to 3,000 characters of each clip and 3,000 of its additional text, including OCR. Clips categorized as Secret are skipped. Use this only with a trusted local Ollama installation.
+- **Edit screenshots** with frames, arrows, text, cropping, blur or solid redaction. Blur is cosmetic. Use Redact to permanently cover sensitive pixels in the saved copy. The original remains in history. Choose **Set reference** and select another same-size screenshot to highlight changed pixels. **Similar images** groups close visual matches around the selected shot.
+- **Copy OCR** as Markdown, a Markdown table, CSV or tab-separated Excel data. Check the preview for misread text and misplaced columns. Layout detection uses word coordinates and line sizes.
+- **Privacy & archive** can skip detected text secrets, exclude source domains when available, or pause capture for 15 or 60 minutes. These rules do not inspect image pixels. Age and clip data limits delete old unpinned clips and are off by default. Pinned items count against the data budget. The budget counts only clip content, image files and labels. OCR and semantic indexes are excluded.
+- Import the PNG and JPEG files directly inside a selected folder. Turn on text recognition first to index their text. Export an unencrypted local backup folder with clips, screenshots, sources, events, pins, labels and collections. Restore adds missing clips, skips existing ones (including their labels and events) and rebuilds OCR when enabled. Settings, model files and analysis results stay out of backups. Limits apply after import.
+
 ### History
 
 - Every copy is saved with the app it came from, shown with a friendly name like "VS Code".

@@ -43,6 +43,7 @@ export interface CaptureRepository {
 }
 
 export interface CaptureDeps {
+  readonly exclude?: (source: ClipSource, text: string) => boolean;
   readonly io: ClipboardIO;
   readonly probe: SourceProbe;
   readonly repository: CaptureRepository;
@@ -71,6 +72,7 @@ export type CaptureOutcome =
       readonly status: 'skipped';
       readonly reason:
         | SkipReason
+        | 'excluded-rule'
         | 'paused'
         | 'self-write'
         | 'superseded'
@@ -332,6 +334,8 @@ export class CaptureService {
       markerAtRead = read.marker;
     }
 
+    if (this.deps.exclude?.(toSource(owner), text))
+      return { status: 'skipped', reason: 'excluded-rule' };
     const reason = skipReason({
       text,
       exe: owner.exe,
