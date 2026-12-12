@@ -13,6 +13,7 @@ test.describe('security', () => {
         require: typeof w.require,
         process: typeof w.process,
         bridge: Object.keys(w.clipboardArchive as object).sort(),
+        library: Object.keys((w.clipboardArchive as { library: object }).library).sort(),
       };
     });
     expect(globals.require).toBe('undefined');
@@ -21,10 +22,24 @@ test.describe('security', () => {
       'app',
       'compare',
       'history',
+      'library',
       'screenshots',
       'settings',
       'stats',
       'window',
+    ]);
+    expect(globals.library).toEqual([
+      'library:cancel',
+      'library:collections',
+      'library:edit',
+      'library:files',
+      'library:label',
+      'library:labels',
+      'library:list',
+      'library:pause',
+      'library:png',
+      'library:rules',
+      'library:usage',
     ]);
   });
 
