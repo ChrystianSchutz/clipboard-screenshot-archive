@@ -105,8 +105,7 @@ const side = z.number().int().positive().max(IMAGE_LIMITS.maxSide);
 function headerMatches(image: OcrImage): boolean {
   const size = pngDimensions(image.png);
   return (
-    size !== null &&
-    size.width === image.width * image.scale &&
+    size?.width === image.width * image.scale &&
     size.height === image.height * image.scale &&
     size.width * size.height <= MAX_OCR_DECODED_PIXELS
   );
